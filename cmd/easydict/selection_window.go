@@ -1,9 +1,12 @@
 package main
 
 import (
+	"log"
 	"strings"
+	"time"
 
 	"easydict-linux/internal/assets"
+	"easydict-linux/internal/config"
 	"github.com/egoist/mygo"
 )
 
@@ -30,6 +33,30 @@ func (a *Application) showSelectionTranslation(text string, point mygo.Point) {
 				popup.Hide()
 			})
 			mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { off() })
+			// Remember user resizes of the popup so they survive re-shows
+			// and restarts, same deal as the main window.
+			var selSaveTimer *time.Timer
+			selSave := func() {
+				w, h := popup.Size()
+				if w < 420 || h < 280 {
+					return
+				}
+				cfg := config.Get()
+				if cfg.SelWidth == w && cfg.SelHeight == h {
+					return
+				}
+				cfg.Update(func(c *config.Config) {
+					c.SelWidth = w
+					c.SelHeight = h
+				})
+			}
+			popup.OnResize(func() {
+				if selSaveTimer != nil {
+					selSaveTimer.Stop()
+				}
+				selSaveTimer = time.AfterFunc(350*time.Millisecond, selSave)
+			})
+			popup.OnHide(selSave)
 			// Reuse the same controls, without querying the clipboard on popup startup.
 			html := strings.Replace(assets.GetHTML(), "<head>", "<head><script>window.__easydict_selection_window = true;</script>", 1)
 			popup.Page().LoadHTML(html, "")
@@ -41,11 +68,60 @@ func (a *Application) showSelectionTranslation(text string, point mygo.Point) {
 		}
 		bounds := selectionWindowBounds(point, area)
 		win = a.selectionWindow
+		// Keep the user's size instead of slamming back to 480x360.
+		cw, ch := win.Size()
+		cfgW, cfgH := config.Get().SelWidth, config.Get().SelHeight
+		if cfgW >= 420 && cfgH >= 280 {
+			bounds.Width, bounds.Height = cfgW, cfgH
+		} else if cw >= 420 && ch >= 280 && (cw != 480 || ch != 360) {
+			bounds.Width, bounds.Height = cw, ch
+		}
+		bounds.Width = min(bounds.Width, max(1, area.Width-24))
+		bounds.Height = min(bounds.Height, max(1, area.Height-24))
+		if bounds.X+bounds.Width > area.X+area.Width-12 {
+			bounds.X = point.X - bounds.Width - 12
+		}
+		if bounds.Y+bounds.Height > area.Y+area.Height-12 {
+			bounds.Y = point.Y - bounds.Height - 12
+		}
+		bounds.X = max(area.X+12, min(bounds.X, area.X+area.Width-bounds.Width-12))
+		bounds.Y = max(area.Y+12, min(bounds.Y, area.Y+area.Height-bounds.Height-12))
 		win.SetBounds(bounds)
 		// Keep the source selection active; the popup takes input when clicked.
 		win.ShowInactive()
 	})
 	a.deliverQuery(win, text)
+}
+
+// fitSelectionPopup grows/shrinks the selection popup height so the result
+// cards fit without scrolling; the width stays as the user left it.
+func (a *Application) fitSelectionPopup(height int) {
+	log.Printf("fitSelectionPopup height=%d", height)
+	mygo.RunOnMain(func() {
+		a.mu.Lock()
+		win := a.selectionWindow
+		a.mu.Unlock()
+		if win == nil || !win.IsVisible() {
+			return
+		}
+		b := win.Bounds()
+		h := height
+		if h < 280 {
+			h = 280
+		}
+		display := mygo.Screen.DisplayNearestPoint(mygo.Point{X: b.X, Y: b.Y})
+		area := display.WorkArea
+		if area.Width <= 0 || area.Height <= 0 {
+			area = display.Bounds
+		}
+		if area.Height > 0 && h > area.Height-24 {
+			h = area.Height - 24
+		}
+		if h == b.Height {
+			return
+		}
+		win.SetBounds(mygo.Rectangle{X: b.X, Y: b.Y, Width: b.Width, Height: h})
+	})
 }
 
 func selectionWindowBounds(point mygo.Point, area mygo.Rectangle) mygo.Rectangle {

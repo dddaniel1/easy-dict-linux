@@ -34,7 +34,7 @@ func (a *AIProvider) Name() string {
 		return "DeepSeek AI"
 	}
 	if strings.Contains(strings.ToLower(cfg.AIBaseURL), "localhost") || strings.Contains(strings.ToLower(cfg.AIBaseURL), "127.0.0.1") {
-		return "Ollama AI (" + cfg.AIModel + ")"
+		return "Local AI (" + cfg.AIModel + ")"
 	}
 	if cfg.AIModel != "" {
 		return "AI 翻译 (" + cfg.AIModel + ")"

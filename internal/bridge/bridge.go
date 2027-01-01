@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"log"
 
 	"easydict-linux/internal/config"
 	"easydict-linux/internal/services"
@@ -31,6 +32,7 @@ type AppBridge struct {
 	onExpandSelection      func()
 	saveConfigAndShortcuts func(config.Config) shortcuts.SaveResult
 	getShortcutStatuses    func() []shortcuts.Status
+	onFitSelection         func(height int)
 }
 
 func NewAppBridge(
@@ -41,6 +43,7 @@ func NewAppBridge(
 	saveConfigAndShortcuts func(config.Config) shortcuts.SaveResult,
 	getShortcutStatuses func() []shortcuts.Status,
 	onExpandSelection func(),
+	onFitSelection    func(height int),
 ) *AppBridge {
 	return &AppBridge{
 		manager:                mgr,
@@ -51,7 +54,18 @@ func NewAppBridge(
 		saveConfigAndShortcuts: saveConfigAndShortcuts,
 		getShortcutStatuses:    getShortcutStatuses,
 		onExpandSelection:      onExpandSelection,
+		onFitSelection:         onFitSelection,
 	}
+}
+
+// FitSelectionPopup resizes the selection popup height so all result
+// cards fit without scrolling; width is kept as the user left it.
+func (b *AppBridge) FitSelectionPopup(ctx context.Context, height int, hh, scroll, client, winH, bottomRel, scrollY, hdrTop, mainTop int) string {
+	log.Printf("FIT go height=%d hh=%d scroll=%d client=%d winH=%d bottomRel=%d scrollY=%d hdrTop=%d mainTop=%d", height, hh, scroll, client, winH, bottomRel, scrollY, hdrTop, mainTop)
+	if b.onFitSelection != nil {
+		b.onFitSelection(height)
+	}
+	return ""
 }
 
 // Ready hands off a launch query after React has loaded its configuration and hooks.
