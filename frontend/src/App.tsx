@@ -41,6 +41,7 @@ export function App() {
   const toastManager = Toast.useToastManager();
   const [isOcrLoading, setIsOcrLoading] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
   const configRef = useRef<AppConfig | null>(null);
   const querySession = useRef<ReturnType<typeof startQuery> | null>(null);
   const queryVersion = useRef(0);
@@ -58,6 +59,54 @@ export function App() {
   const showToast = (msg: string) => {
     toastManager.add({ title: msg });
   };
+
+  // Selection popup: keep the window hugging the result cards. Polls while
+  // open because cards arrive/change late (skeletons appear and disappear).
+  useEffect(() => {
+    if (!isSelectionWindow) return;
+    let last = -1;
+    const measure = () => {
+      const m = mainRef.current;
+      if (!m) return;
+      const header = document.querySelector("header");
+      const hh = header ? (header as HTMLElement).offsetHeight : 0;
+      // Grow: scrollHeight exceeds the viewport. Shrink: scrollHeight is
+      // clamped to clientHeight when content is short, so also measure the
+      // last rendered card's bottom edge. Take the larger of the two.
+      const kids = m.children;
+      const lastEl = kids.length ? kids[kids.length - 1] : null;
+      // Closed loop on the visual quantity: dead zone = viewport height
+      // minus last card's bottom edge (viewport coords). Drive it to 12px
+      // (matching the top padding). Works for growth and shrink alike.
+      let desired = window.innerHeight;
+      if (lastEl) {
+        const dz = window.innerHeight - lastEl.getBoundingClientRect().bottom;
+        desired = Math.max(280, window.innerHeight + (0 - dz) + 30);
+      }
+      console.log("FITDBG scroll=" + m.scrollHeight +
+        " client=" + m.clientHeight + " desired=" + desired +
+        " winH=" + window.innerHeight);
+      if (Math.abs(desired - last) < 0) return;
+      last = desired;
+      callGo("AppBridge.FitSelectionPopup", Math.round(desired), hh, m.scrollHeight, m.clientHeight, window.innerHeight, Math.round(lastEl ? lastEl.getBoundingClientRect().bottom - m.getBoundingClientRect().top : -1), Math.round(window.scrollY + document.documentElement.scrollTop), Math.round(document.querySelector("header").getBoundingClientRect().top), Math.round(m.getBoundingClientRect().top)).catch(() => {});
+    };
+    const id = setInterval(measure, 400);
+    // Cards grow in stages (skeletons, late service replies). ResizeObserver
+    // on main only sees the viewport box, so watch mutations inside instead.
+    let mo: MutationObserver | null = null;
+    const attach = () => {
+      if (mainRef.current && !mo) {
+        mo = new MutationObserver(() => measure());
+        mo.observe(mainRef.current, {
+          childList: true, subtree: true, characterData: true,
+          attributes: true, attributeFilter: ["style", "class"],
+        });
+      }
+    };
+    attach();
+    const attachTimer = setInterval(attach, 200);
+    return () => { clearInterval(id); clearInterval(attachTimer); mo?.disconnect(); };
+  }, [isSelectionWindow]);
 
   const callGo = async (method: string, ...args: any[]): Promise<any> => {
     for (let i = 0; i < 30; i++) {
@@ -252,7 +301,7 @@ export function App() {
       case "google":
         return "Google 翻译";
       case "ai":
-        return configRef.current?.ai_model ? `AI (${configRef.current.ai_model})` : "AI 智能词典";
+        return configRef.current?.ai_model ? `Local AI (${configRef.current.ai_model})` : "Local AI 智能词典";
       case "deepl":
         return "DeepL 翻译";
       default:
@@ -423,22 +472,20 @@ export function App() {
     <div className="h-screen flex flex-col bg-zinc-50 dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 font-sans">
       {/* Header */}
       <header className="p-3 border-b border-zinc-200 dark:border-zinc-800 bg-white/80 dark:bg-zinc-900/80 backdrop-blur-md sticky top-0 z-10 space-y-2">
-        {isSelectionWindow && (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-blue-100 bg-blue-50/70 px-2.5 py-1.5 text-[11px] text-blue-700 dark:border-blue-950 dark:bg-blue-950/30 dark:text-blue-300">
-            <span className="truncate">划词速览 · 长内容可展开到主窗口</span>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-6 shrink-0 gap-1 border-blue-200 bg-white/70 px-2 text-[11px] text-blue-700 dark:border-blue-900 dark:bg-transparent dark:text-blue-300"
-              onClick={() => callGo("AppBridge.ExpandSelectionWindow")}
-            >
-              <Maximize2 className="h-3 w-3" />
-              展开
-            </Button>
-          </div>
-        )}
         {/* Search Bar with Base UI Input */}
-        <div className="relative flex items-center">
+        <div className="flex items-center gap-2">
+        {isSelectionWindow && (
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-10 shrink-0 gap-1 px-2.5 text-[11px]"
+            onClick={() => callGo("AppBridge.ExpandSelectionWindow")}
+          >
+            <Maximize2 className="h-3 w-3" />
+            主窗口
+          </Button>
+        )}
+        <div className="relative flex items-center flex-1">
           <Search className="absolute left-3 w-4 h-4 text-zinc-400 pointer-events-none" />
           <Input
             ref={inputRef}
@@ -506,6 +553,7 @@ export function App() {
               </Button>
             )}
           </div>
+        </div>
         </div>
 
         {/* Toolbar */}
@@ -622,7 +670,7 @@ export function App() {
       <Tabs.Root
         value={activeTab}
         onValueChange={(val) => setActiveTab(val as string)}
-        className="flex flex-col flex-1 overflow-hidden"
+        className="flex flex-col flex-1 min-h-0 overflow-hidden"
       >
         <Tabs.List className="flex items-center justify-between px-3 py-1.5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-100/60 dark:bg-zinc-900/60 text-xs">
           <div className="flex items-center gap-1 overflow-x-auto">
@@ -656,7 +704,7 @@ export function App() {
         </Tabs.List>
 
         {/* Main Content Area */}
-        <main className="flex-1 overflow-y-auto p-3 space-y-3">
+        <main ref={mainRef} className="flex-1 min-h-0 overflow-y-auto px-3 pt-3 pb-0 space-y-3">
           {filteredResults.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-8 text-zinc-400 space-y-3">
               <Search className="w-10 h-10 opacity-30" />
@@ -709,6 +757,7 @@ export function App() {
               />
             ))
           )}
+          {isSelectionWindow && <div className="h-0 shrink-0" />}
         </main>
       </Tabs.Root>
 

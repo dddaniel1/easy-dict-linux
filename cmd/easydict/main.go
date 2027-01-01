@@ -80,6 +80,7 @@ func main() {
 		app.saveConfigAndSyncShortcuts,
 		app.shortcutStatusesSnapshot,
 		app.expandSelectionWindow,
+		app.fitSelectionPopup,
 	)
 
 	// 1. Set App name BEFORE single instance lock so socket hash is consistent
@@ -451,8 +452,10 @@ func (a *Application) triggerOCRTranslate() {
 		return
 	}
 
-	a.positionWindowNearCursor()
-	a.queryText(strings.TrimSpace(text))
+	// Same UX as selection translate: results go to the small popup
+	// window next to the cursor, not the main window.
+	x, y := services.GetCursorScreenPoint()
+	a.showSelectionTranslation(strings.TrimSpace(text), mygo.Point{X: x, Y: y})
 }
 
 func (a *Application) triggerOCRSilent() {

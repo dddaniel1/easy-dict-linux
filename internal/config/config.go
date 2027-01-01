@@ -37,6 +37,10 @@ type Config struct {
 	Theme        string `json:"theme"` // "auto", "light", "dark"
 	WindowWidth  int    `json:"window_width"`
 	WindowHeight int    `json:"window_height"`
+	// Selection popup size, persisted so a user resize survives
+	// re-showing the popup and app restarts.
+	SelWidth  int `json:"sel_width"`
+	SelHeight int `json:"sel_height"`
 }
 
 var (
